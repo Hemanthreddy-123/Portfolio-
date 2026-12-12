@@ -18,7 +18,7 @@ Here is the exact data about Hemanth from his portfolio:
 - CURRENT STATUS: B.Tech Computer Science & Engineering student at Audisankara College of Engineering & Technology.
 - GPA/CGPA: 7.69 / 10 CGPA (B.Tech).
 - EDUCATION HISTORY:
-  * B.Tech (CSE) at Audisankara College of Engineering and Technology (2022 - Present) - 7.69 CGPA
+  * B.Tech (CSE) at Audisankara College of Engineering and Technology (2022 - 2026) - 7.69 CGPA
   * Intermediate (MPC) at Dr. B.S.R College (2021 - 2022) - 577 / 1000 Marks
   * Secondary School Education (SSC) at Sri Srinivasa EM High School (2019 - 2020) - 519 / 600 Marks
 - PROJECTS:
