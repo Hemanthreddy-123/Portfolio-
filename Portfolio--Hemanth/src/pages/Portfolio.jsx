@@ -190,17 +190,10 @@ export default function Portfolio() {
   }, [chatMessages, isChatOpen]);
 
   const callGroqFallback = async ({ messages, model = "openai/gpt-oss-120b" }) => {
-    const groqApiKey = import.meta.env.VITE_GROQ_API_KEY || "";
-    if (!groqApiKey) {
-      throw new Error("Groq API key is not configured (VITE_GROQ_API_KEY).");
-    }
-
-    const baseUrl = (import.meta.env.VITE_GROQ_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/+$/, "");
-    const response = await fetch(`${baseUrl}/chat/completions`, {
+    const response = await fetch("/.netlify/functions/groq", {
       method: "POST",
       headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${groqApiKey}`
+        "Content-Type": "application/json"
       },
       body: JSON.stringify({
         model,
@@ -208,12 +201,11 @@ export default function Portfolio() {
       })
     });
 
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData?.error?.message || `Groq API failed with status ${response.status}`);
+      throw new Error(data?.error?.message || data?.error || `Groq API failed with status ${response.status}`);
     }
 
-    const data = await response.json();
     const content = data?.choices?.[0]?.message?.content;
     if (!content) {
       throw new Error("Empty response from Groq API.");
