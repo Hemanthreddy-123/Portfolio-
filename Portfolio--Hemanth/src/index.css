@@ -267,13 +267,13 @@ body {
 
 /* Sections Structure */
 section {
-  padding: 6rem 2rem;
+  padding: 1.25rem 2rem;
   max-width: 1200px;
   margin: 0 auto;
 }
 
 .section-header {
-  margin-bottom: 4rem;
+  margin-bottom: 1.25rem;
   text-align: center;
 }
 
@@ -1601,7 +1601,7 @@ textarea.form-input {
 
 @media (max-width: 480px) {
   section {
-    padding: 4rem 1rem;
+    padding: 1rem 1rem;
   }
   .nav-container {
     padding: 1rem 0.75rem;
