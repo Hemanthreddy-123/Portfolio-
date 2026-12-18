@@ -189,6 +189,90 @@ export default function Portfolio() {
     }
   }, [chatMessages, isChatOpen]);
 
+  const callGroqFallback = async ({ messages, model = "openai/gpt-oss-120b" }) => {
+    const groqApiKey = import.meta.env.VITE_GROQ_API_KEY || "";
+    if (!groqApiKey) {
+      throw new Error("Groq API key is not configured (VITE_GROQ_API_KEY).");
+    }
+
+    const baseUrl = (import.meta.env.VITE_GROQ_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/+$/, "");
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${groqApiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        messages
+      })
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData?.error?.message || `Groq API failed with status ${response.status}`);
+    }
+
+    const data = await response.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (!content) {
+      throw new Error("Empty response from Groq API.");
+    }
+    return content;
+  };
+
+  const generateWithGeminiOrGroq = async ({ prompt, systemInstruction, history = [], userMessage }) => {
+    const geminiApiKey = import.meta.env.VITE_GEMINI_API_KEY || "";
+    let geminiError = null;
+
+    if (geminiApiKey) {
+      try {
+        const genAI = new GoogleGenerativeAI(geminiApiKey);
+        const model = genAI.getGenerativeModel({
+          model: "gemini-flash-latest",
+          ...(systemInstruction ? { systemInstruction } : {})
+        });
+
+        if (userMessage !== undefined) {
+          const chatSession = model.startChat({ history });
+          const responseResult = await chatSession.sendMessage(userMessage);
+          return responseResult.response.text();
+        }
+
+        const result = await model.generateContent(prompt);
+        return result.response.text();
+      } catch (err) {
+        geminiError = err;
+        console.warn("Gemini API failed, falling back to Groq:", err);
+      }
+    }
+
+    const groqMessages = [];
+    if (systemInstruction) {
+      groqMessages.push({ role: "system", content: systemInstruction });
+    }
+    if (userMessage !== undefined) {
+      history.forEach((msg) => {
+        groqMessages.push({
+          role: msg.role === "model" ? "assistant" : "user",
+          content: msg.parts?.[0]?.text || ""
+        });
+      });
+      groqMessages.push({ role: "user", content: userMessage });
+    } else {
+      groqMessages.push({ role: "user", content: prompt });
+    }
+
+    try {
+      return await callGroqFallback({ messages: groqMessages });
+    } catch (groqErr) {
+      if (geminiError) {
+        throw new Error(`Gemini failed (${geminiError.message}) and Groq fallback failed (${groqErr.message}).`);
+      }
+      throw groqErr;
+    }
+  };
+
   const handleSendChatMessage = async (e) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
@@ -199,17 +283,6 @@ export default function Portfolio() {
     setIsChatLoading(true);
 
     try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY || "";
-      if (!apiKey) {
-        throw new Error("Gemini API key is not configured. Please add VITE_GEMINI_API_KEY in your .env file.");
-      }
-
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({
-        model: "gemini-flash-latest",
-        systemInstruction: portfolio.systemPrompt
-      });
-
       const apiHistory = chatMessages
         .filter((msg, index) => !(index === 0 && msg.sender === "ai"))
         .map((msg) => ({
@@ -217,12 +290,11 @@ export default function Portfolio() {
           parts: [{ text: msg.text }]
         }));
 
-      const chatSession = model.startChat({
-        history: apiHistory
+      const aiResponseText = await generateWithGeminiOrGroq({
+        systemInstruction: portfolio.systemPrompt,
+        history: apiHistory,
+        userMessage: userMsg
       });
-
-      const responseResult = await chatSession.sendMessage(userMsg);
-      const aiResponseText = responseResult.response.text();
 
       setChatMessages((prev) => [
         ...prev,
@@ -337,14 +409,6 @@ export default function Portfolio() {
     setAtsScore(null);
 
     try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY || "";
-      if (!apiKey) {
-        throw new Error("Gemini API key is not configured in environment variables.");
-      }
-
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: "gemini-flash-latest" });
-
       const prompt = `You are a professional corporate Applicant Tracking System (ATS) parser and senior recruiter.
 Analyze the following resume details and benchmark it against modern software engineer, data analyst, and web developer jobs.
 
@@ -376,8 +440,7 @@ Here is the extracted resume text:
 ${atsResumeText}
 ---`;
 
-      const result = await model.generateContent(prompt);
-      const responseText = result.response.text();
+      const responseText = await generateWithGeminiOrGroq({ prompt });
 
       const scoreRegex = /^SCORE:\s*(\d+)/i;
       const firstLine = responseText.split("\n")[0];
@@ -414,14 +477,6 @@ ${atsResumeText}
     setInterviewQuestions([]);
 
     try {
-      const apiKey = import.meta.env.VITE_GEMINI_API_KEY || "";
-      if (!apiKey) {
-        throw new Error("Gemini API key is not configured.");
-      }
-
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: "gemini-flash-latest" });
-
       const prompt = `You are a Technical Interviewer. Generate exactly 10 interview questions about the topic "${interviewTopic}" at a difficulty level of "${interviewLevel}".
 
 For each question, provide:
@@ -437,17 +492,10 @@ You MUST respond ONLY with a valid JSON array of objects. Do not wrap the JSON i
   "difficulty": "${interviewLevel}"
 }`;
 
-      const result = await model.generateContent(prompt);
-      let jsonText = result.response.text().trim();
+      let jsonText = (await generateWithGeminiOrGroq({ prompt })).trim();
 
       // Clean up markdown block wraps if present
-      if (jsonText.startsWith("```json")) {
-        jsonText = jsonText.substring(7);
-      }
-      if (jsonText.endsWith("```")) {
-        jsonText = jsonText.substring(0, jsonText.length - 3);
-      }
-      jsonText = jsonText.trim();
+      jsonText = jsonText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
 
       const parsedQuestions = JSON.parse(jsonText);
       if (Array.isArray(parsedQuestions)) {
@@ -458,7 +506,7 @@ You MUST respond ONLY with a valid JSON array of objects. Do not wrap the JSON i
       }
     } catch (err) {
       console.error("Interview questions error:", err);
-      setInterviewError("Failed to generate questions. Please try again.");
+      setInterviewError(err.message || "Failed to generate questions. Please try again.");
       addToast("Failed to generate questions", "error");
     } finally {
       setIsInterviewLoading(false);
