@@ -17,7 +17,7 @@ export const initialEducationData = [
   },
   {
     id: 3,
-    period: "2022 – Present",
+    period: "2022 – 2026",
     degree: "B.Tech (Computer Science & Eng)",
     school: "Audisankara College of Engineering and Technology",
     scoreLabel: "Current Grade",
